@@ -2,6 +2,7 @@
 """Local rollback for one standard Marzban Compose project. No registry writes."""
 
 import argparse
+from copy import deepcopy
 import fcntl
 import hashlib
 import json
@@ -12,6 +13,7 @@ import subprocess
 import tempfile
 
 SERVICE = "marzban-node"
+DATA_TARGET = "/var/lib/marzban-node"
 LABEL = "com.centurylinklabs.watchtower.enable"
 BASE = Path("docker-compose.yml")
 SAVE = Path(".npvpn-2554")
@@ -60,14 +62,40 @@ def config(path):
     return json.loads(compose(path, "config", "--format", "json"))
 
 
-def render(name, image, add_cap):
+def check_data_mount(item, service):
+    expected_mounts = [
+        mount
+        for mount in service.get("volumes", [])
+        if mount.get("target") == DATA_TARGET
+    ]
+    actual_mounts = [
+        mount for mount in item["Mounts"] if mount.get("Destination") == DATA_TARGET
+    ]
+    check(
+        len(expected_mounts) == len(actual_mounts) == 1,
+        f"Data bind mount drift. Expected one mount at {DATA_TARGET} in Compose and Docker.",
+    )
+    (expected,) = expected_mounts
+    (actual,) = actual_mounts
+    source = expected.get("source")
+    check(
+        expected.get("type") == actual.get("Type") == "bind"
+        and expected.get("read_only", False) is False
+        and actual.get("RW") is True
+        and source
+        and source == actual.get("Source"),
+        f"Data bind mount drift. Expected the same writable bind source at {DATA_TARGET}.",
+    )
+
+
+def render(name, image, add_cap, configuration):
     source = BASE.read_text()
     block = re.search(r"(?ms)^  marzban-node:\n.*?(?=^  [^ \n]|^\S|\Z)", source)
     check(block, "Expected standard marzban-node service")
     part, images = re.subn(r"(?m)^    image: .+$", "    image: " + image, block[0])
     part, labels = re.subn(re.escape(LABEL) + "=(true|false)", LABEL + "=false", part)
     check(images == labels == 1, "Expected standard image and Watchtower label")
-    expected = config(BASE)
+    expected = deepcopy(configuration)
     service = expected["services"][SERVICE]
     service["image"] = image
     service["labels"][LABEL] = "false"
@@ -100,17 +128,10 @@ def prepare(ref, cap):
     item = container()
     check(item and item["State"]["Running"], "Expected one running node")
     check(item["HostConfig"]["NetworkMode"] == "host", "Expected host networking")
-    check(
-        any(
-            m["Destination"] == "/var/lib/marzban-node" and m["RW"]
-            for m in item["Mounts"]
-        ),
-        "Missing data mount",
-    )
-    check(
-        item["Config"]["Image"] == config(BASE)["services"][SERVICE]["image"],
-        "Image reference drift",
-    )
+    configuration = config(BASE)
+    service = configuration["services"][SERVICE]
+    check_data_mount(item, service)
+    check(item["Config"]["Image"] == service["image"], "Image reference drift")
     current = item["Image"]
     candidate = image_id(ref)
     check(candidate != current, "Already running candidate")
@@ -119,8 +140,8 @@ def prepare(ref, cap):
     old = "npvpn-local/rollback:" + current.split(":")[1]
     new = "npvpn-local/candidate:" + candidate.split(":")[1]
     resolved = {
-        "rollback": render("rollback", old, False),
-        "deploy": render("deploy", new, cap),
+        "rollback": render("rollback", old, False, configuration),
+        "deploy": render("deploy", new, cap, configuration),
     }
     docker("image", "tag", current, old)
     docker("image", "tag", candidate, new)
