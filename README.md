@@ -105,6 +105,8 @@ sudo bash -c "$(curl -sL https://github.com/npvpn/Marzban-scripts/raw/master/mar
 ```bash
 sudo bash -c "$(curl -sL https://github.com/npvpn/Marzban-scripts/raw/master/marzban-node.sh)" @ install --name marzban-node2
 ```
+Команды `install`, `update` и `migrate` не устанавливают tblocker и не меняют уже запущенную службу. Для перехода на персональные ограничения см. [обновление и откат нод и панели](docs/torrent-rollout.md).
+
 Вместе с нодой ставится **node_exporter** (`:9100`, host network) для Prometheus на боте. IP бота можно передать сразу — тогда `:9100` откроется только ему (nftables, без включения UFW):
 
 ```bash
