@@ -1307,6 +1307,7 @@ usage() {
     colorized_echo yellow "  core-update     $(tput sgr0)– Update/Change Xray core"
     colorized_echo yellow "  migrate         $(tput sgr0)– Add Watchtower, node_exporter, conntrack limits"
     colorized_echo yellow "  tune-conntrack  $(tput sgr0)– Raise nf_conntrack limits for VPN traffic"
+    colorized_echo yellow "  $(tput sgr0)Install, update and migrate leave existing IP blocking services unchanged."
 
     echo
     colorized_echo cyan "Options:"
